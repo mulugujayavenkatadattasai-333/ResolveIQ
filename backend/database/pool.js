@@ -9,12 +9,20 @@ const { Pool } = pg;
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export const isEmbeddedDatabase = !env.databaseUrl;
+export const isEmbeddedDatabase = !env.databaseUrl && !process.env.RENDER;
 
 let pgliteInstance = null;
 let pgliteQueue = Promise.resolve();
 
 function getEmbeddedDb() {
+  if (!isEmbeddedDatabase) {
+    const err = new Error(
+      'DATABASE_URL is not configured. Attach a PostgreSQL database and set DATABASE_URL in Render Environment Variables.'
+    );
+    err.code = 'DB_NOT_CONFIGURED';
+    err.statusCode = 503;
+    throw err;
+  }
   if (!pgliteInstance) {
     const dataDir = path.resolve(__dirname, '../../data/pglite');
     fs.mkdirSync(dataDir, { recursive: true });
@@ -95,6 +103,15 @@ export async function withTransaction(callback) {
 }
 
 export async function checkDbHealth() {
+  if (!pool && !isEmbeddedDatabase) {
+    return {
+      connected: false,
+      configured: false,
+      embedded: false,
+      error: 'DATABASE_URL is not configured in Render Environment Variables.',
+      code: 'DB_NOT_CONFIGURED',
+    };
+  }
   try {
     const start = Date.now();
     const res = await query('SELECT NOW() AS server_time, current_database() AS database_name');
